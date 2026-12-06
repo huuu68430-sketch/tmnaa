@@ -1001,11 +1001,20 @@ const SupportArena: React.FC<{ lang: Language; supporters: Supporter[] }> = ({ l
                         <p className="text-xs sm:text-sm font-black text-gold/45 mt-1.5">{t.hallSub}</p>
                     </div>
 
-                    {/* مصدر اللوحة دكان — ستريم لابس بلا API عام للمتصدرين */}
+                    {/* مصدر اللوحة: دكان أو لوحة متصدري كيك الحية */}
                     <div className="flex justify-center mb-3">
                         <span className="inline-flex items-center gap-2 text-[10px] sm:text-[11px] font-black tracking-[0.22em] uppercase text-gold/55">
-                            <img src="dokan-mark.webp" alt="" aria-hidden="true" loading="lazy" className="w-5 h-5 rounded-md object-cover ring-1 ring-gold/25" />
-                            {lang === 'en' ? 'DOKAN LEADERBOARD' : t.sourceDokan}
+                            {board?.[0]?.source === 'kick' ? (
+                                <>
+                                    <KickIcon className="w-4 h-4 text-[#53FC18]" />
+                                    {lang === 'en' ? 'KICK LEADERBOARD' : 'لوحة متصدري كيك'}
+                                </>
+                            ) : (
+                                <>
+                                    <img src="dokan-mark.webp" alt="" aria-hidden="true" loading="lazy" className="w-5 h-5 rounded-md object-cover ring-1 ring-gold/25" />
+                                    {lang === 'en' ? 'DOKAN LEADERBOARD' : t.sourceDokan}
+                                </>
+                            )}
                         </span>
                     </div>
 
