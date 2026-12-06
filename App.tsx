@@ -19,7 +19,6 @@ const BRAND_LOGO = "tmnaa-logo.webp";
 import { kickFetch, attachWebVodIds } from './utils/kickApi';
 import { getAllSocialMediaStats, formatFollowerCount, readSocialCache, SOCIAL_TTL_MS, FALLBACK } from './utils/socialMediaApi';
 import { fetchBotrixLeaderboard } from './utils/botrixApi';
-import { getTipLeaderboard, TipDonor, TipInterval } from './utils/supportersApi';
 
 const SITE_BACKGROUND = "bg-heraldic.webp";
 const CHANNEL_SLUG = 'tmnaa';
@@ -955,29 +954,8 @@ const SupportGate: React.FC<{ lang: Language }> = ({ lang }) => {
     );
 };
 
-const SupportArena: React.FC<{ lang: Language; supporters: Supporter[] }> = ({ lang, supporters }) => {
+const SupportArena: React.FC<{ lang: Language; supporters: Supporter[] }> = ({ lang }) => {
     const t = TRANSLATIONS[lang] as any;
-    const [tab, setTab] = useState<TipInterval>('all');
-    const [board, setBoard] = useState<TipDonor[] | null>(null);
-    useEffect(() => {
-        let dead = false;
-        setBoard(null);
-        getTipLeaderboard(tab).then(list => {
-            if (dead) return;
-            // [] = الفترة بلا داعمين (حالة «كن أول أسطورة»). null = تعذّر الوصول فدكان → أسماء الدعم الثابتة بلا تمويه رقم.
-            setBoard(list && list.length ? list : list ? [] : supporters.slice(0, 10).map((s, i) => ({ name: s.name, rank: i + 1 })));
-        }).catch(() => { if (!dead) setBoard([]); });
-        return () => { dead = true; };
-    }, [tab, supporters]);
-    const top3 = (board || []).slice(0, 3);
-    const rows = (board || []).slice(3);
-    const podiumOrder = top3.length >= 3 ? [top3[1], top3[0], top3[2]] : top3;
-    const stepH = ['h-[74px] sm:h-[92px]', 'h-[104px] sm:h-[128px]', 'h-[58px] sm:h-[72px]'];
-    const tabs: { id: TipInterval; ar: string; en: string }[] = [
-        { id: 'week', ar: 'أسبوعي', en: 'WEEKLY' },
-        { id: 'month', ar: 'شهري', en: 'MONTHLY' },
-        { id: 'all', ar: 'الكل', en: 'ALL TIME' },
-    ];
     return (
         <div className="w-full">
             {/* بوابة دعم واحدة — ستريم لابس محذوف: لا لوحة متصدرين ولا زرَّان يتقاسمان الانتباه */}
@@ -987,107 +965,6 @@ const SupportArena: React.FC<{ lang: Language; supporters: Supporter[] }> = ({ l
                 <div className="absolute -bottom-10 left-0 w-72 h-72 rounded-full animate-aurora pointer-events-none" style={{ animationDelay: '-7s', background: 'radial-gradient(circle, rgba(47,127,214,0.24) 0%, rgba(47,127,214,0.09) 40%, transparent 68%)' }} aria-hidden="true" />
                 <div className="relative mx-auto max-w-[820px]">
                     <SupportGate lang={lang} />
-                </div>
-            </div>
-
-            {/* hall of legends — live leaderboard, names + rank only */}
-            <div className="mt-6 md:mt-8 rounded-[26px] border border-gold/15 bg-navy-950/95 overflow-hidden">
-                <div className="h-[3px] bg-gradient-to-l from-gold-pale via-gold to-azure" />
-                <div className="p-5 sm:p-7">
-                    <div className="text-center mb-5">
-                        <p className={`text-3xl sm:text-4xl leading-tight gold-foil ${lang === 'en' ? 'font-gaming tracking-wide' : 'font-heading font-black'}`} dir={lang === 'en' ? 'ltr' : 'rtl'}>
-                            {lang === 'en' ? 'HALL OF LEGENDS' : t.hallTitle}
-                        </p>
-                        <p className="text-xs sm:text-sm font-black text-gold/45 mt-1.5">{t.hallSub}</p>
-                    </div>
-
-                    {/* مصدر اللوحة: دكان أو لوحة متصدري كيك الحية */}
-                    <div className="flex justify-center mb-3">
-                        <span className="inline-flex items-center gap-2 text-[10px] sm:text-[11px] font-black tracking-[0.22em] uppercase text-gold/55">
-                            {board?.[0]?.source === 'kick' ? (
-                                <>
-                                    <KickIcon className="w-4 h-4 text-[#53FC18]" />
-                                    {lang === 'en' ? 'KICK LEADERBOARD' : 'لوحة متصدري كيك'}
-                                </>
-                            ) : (
-                                <>
-                                    <img src="dokan-mark.webp" alt="" aria-hidden="true" loading="lazy" className="w-5 h-5 rounded-md object-cover ring-1 ring-gold/25" />
-                                    {lang === 'en' ? 'DOKAN LEADERBOARD' : t.sourceDokan}
-                                </>
-                            )}
-                        </span>
-                    </div>
-
-                    {/* interval tabs */}
-                    <div className="flex justify-center mb-6">
-                        <div className="inline-flex rounded-2xl border border-gold/15 bg-black/50 p-1 gap-1" role="tablist" aria-label="Leaderboard interval">
-                            {tabs.map(tb => {
-                                const on = tab === tb.id;
-                                return (
-                                    <button key={tb.id} role="tab" aria-selected={on} onClick={() => setTab(tb.id)}
-                                        className={`px-5 sm:px-7 py-2.5 rounded-xl text-xs sm:text-sm font-black transition-all duration-300 active:scale-95 ${on ? 'text-navy-950' : 'text-white/55 hover:text-white'}`}
-                                        style={on ? { background: 'linear-gradient(150deg, #F7E3AE, #E3B341 55%, #B8860B)', boxShadow: '0 6px 20px -6px rgba(227,179,65,0.8)' } : undefined}>
-                                        {lang === 'en' ? tb.en : tb.ar}
-                                    </button>
-                                );
-                            })}
-                        </div>
-                    </div>
-
-                    {board === null ? (
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 sm:gap-3" aria-hidden="true">
-                            {Array.from({ length: 6 }).map((_, i) => (
-                                <div key={i} className="flex items-center gap-3 rounded-2xl border border-gold/[0.12] bg-white/[0.02] p-3 animate-pulse">
-                                    <span className="w-11 h-11 rounded-xl bg-gradient-to-l from-gold/30 via-gold/10 to-azure/25" />
-                                    <span className="h-4 rounded-lg bg-white/10 flex-1" />
-                                </div>
-                            ))}
-                        </div>
-                    ) : board.length > 0 ? (
-                        <div key={`${tab}`}>
-                            {/* static 3D podium — names only */}
-                            <div className="flex items-end justify-center gap-2 sm:gap-5 [perspective:800px] mb-6" dir="ltr">
-                                {podiumOrder.map((d, i) => {
-                                    const rank = i === 1 ? 1 : i === 0 ? 2 : 3;
-                                    return (
-                                        <div key={`${tab}-${d.rank}-${d.name}`} className="flex flex-col items-center w-[30%] max-w-[190px] animate-fade-in-up" style={{ animationDelay: `${i * 90}ms` }}>
-                                            <RankAvatar name={d.name} rank={d.rank} size={rank === 1 ? 'w-14 h-14 sm:w-16 sm:h-16' : 'w-11 h-11 sm:w-14 sm:h-14'} />
-                                            <p className="text-white font-black text-xs sm:text-sm truncate max-w-full mt-2" dir="auto">{d.name}</p>
-                                            <div className={`${stepH[i]} w-full mt-2 rounded-t-xl border-x border-t border-gold/20 relative overflow-hidden [transform:rotateX(8deg)] origin-bottom`}
-                                                style={{ background: rank === 1
-                                                    ? 'linear-gradient(to bottom, rgba(227,179,65,0.42), rgba(184,134,11,0.14) 60%, rgba(0,0,0,0.4))'
-                                                    : 'linear-gradient(to bottom, rgba(47,127,214,0.30), rgba(227,179,65,0.16) 60%, rgba(0,0,0,0.4))' }}>
-                                                <div className="absolute inset-0 bg-gradient-to-b from-white/[0.08] to-transparent" />
-                                                <span className="absolute inset-0 flex items-start justify-center pt-2 font-gaming text-2xl sm:text-3xl text-gold/45" dir="ltr">{d.rank}</span>
-                                            </div>
-                                        </div>
-                                    );
-                                })}
-                            </div>
-                            {/* ranks wall — name + rank only, 2×2 on mobile */}
-                            {rows.length > 0 && (
-                                <div className="grid grid-cols-2 gap-2 sm:gap-3">
-                                    {rows.map((d, i) => (
-                                        <div key={`${tab}-${d.rank}-${d.name}`}
-                                            className="group flex items-center gap-2 sm:gap-3 rounded-2xl border border-gold/[0.14] bg-white/[0.03] p-2.5 sm:p-3 transition-all duration-300 hover:-translate-y-0.5 hover:border-gold/55 hover:shadow-[0_14px_36px_-12px_rgba(227,179,65,0.45)] animate-fade-in-up"
-                                            style={{ animationDelay: `${Math.min(i * 60, 420)}ms` }}>
-                                            <RankBadge rank={d.rank} />
-                                            <p className="flex-1 min-w-0 text-xs sm:text-[15px] font-black text-white truncate" dir="auto">{d.name}</p>
-                                            <span className="hidden sm:block text-[9px] font-black tracking-[0.2em] text-gold/35 uppercase shrink-0" dir="ltr">RANK #{d.rank}</span>
-                                        </div>
-                                    ))}
-                                </div>
-                            )}
-                        </div>
-                    ) : (
-                        <div className="rounded-2xl border border-dashed border-gold/35 bg-gold/[0.04] p-6 sm:p-8 text-center">
-                            <div className="mx-auto w-16 h-16 rounded-[20px] bg-gradient-to-b from-gold/25 to-azure/10 border border-gold/40 flex items-center justify-center">
-                                <svg className="w-8 h-8 text-gold-light" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.6}><path strokeLinecap="round" strokeLinejoin="round" d="M8 21h8m-4-4v4M7 4h10v5a5 5 0 01-10 0V4zm0 0H4v2a3 3 0 003 3m10-5h3v2a3 3 0 01-3 3" /></svg>
-                            </div>
-                            <p className="text-white font-black mt-4">{lang === 'en' ? 'Be the first legend' : 'كن أول أسطورة تدعم البث'}</p>
-                            <p className="text-white/40 text-xs font-medium mt-1">{lang === 'en' ? 'Your name will be written in gold' : 'اسمك سيُكتب هنا بالذهب'}</p>
-                        </div>
-                    )}
                 </div>
             </div>
 
