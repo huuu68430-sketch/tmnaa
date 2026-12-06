@@ -17,6 +17,7 @@ const HANDLES = {
   twitter: 'tmnaa16',
   discord: 'tmfx',
   youtube: 'tmnaa1',
+  whatsapp: '0029VadcjLc4Y9lnhHoOAw0a',
 } as const;
 
 type Platform = keyof typeof HANDLES;
@@ -105,16 +106,19 @@ async function getDiscord(): Promise<{ count: number; source: string }> {
 
 /** يوتيوب ما ينشر عدّاده في API عام بلا مفتاح — قراءة من صفحة القناة نفسها. */
 async function getYouTube(): Promise<{ count: number; source: string }> {
-  const subsRe = /([\d][\d.,]*)\s*(?:\u0645\u0634\u062a\u0631\u0643|subscribers)/i;
-  try {
-    const html = await fetchText(`https://www.youtube.com/@${HANDLES.youtube}/about`);
-    const ld = html.match(/"subscriberCountText"\s*:\s*\{\s*"simpleText"\s*:\s*"([^"]+)"/)?.[1];
-    const n = (ld ? parseCompact(ld) : null) || parseFollowersFromText(html);
-    if (n) return { count: n, source: 'yt_page' };
-    const m = html.match(subsRe);
-    const n2 = m ? parseCompact(m[1]) : null;
-    if (n2) return { count: n2, source: 'yt_regex' };
-  } catch {}
+  const subsRe = /([\d][\d.,]*\s*[KMB]?)\s*(?:\u0645\u0634\u062a\u0631\u0643|subscribers)/i;
+  for (const url of [`https://www.youtube.com/@${HANDLES.youtube}`, `https://www.youtube.com/@${HANDLES.youtube}/about`]) {
+    try {
+      const html = await fetchText(url);
+      const meta = html.match(/"metadataParts"\s*:\s*\[\s*\{\s*"text"\s*:\s*\{\s*"content"\s*:\s*"([^"]*(?:subscribers|\u0645\u0634\u062a\u0631\u0643)[^"]*)"/i)?.[1];
+      const ld = html.match(/"subscriberCountText"\s*:\s*\{\s*"simpleText"\s*:\s*"([^"]+)"/)?.[1];
+      const n = (meta ? parseCompact(meta) : null) || (ld ? parseCompact(ld) : null) || parseFollowersFromText(html);
+      if (n) return { count: n, source: 'yt_page' };
+      const m = html.match(subsRe);
+      const n2 = m ? parseCompact(m[1]) : null;
+      if (n2) return { count: n2, source: 'yt_regex' };
+    } catch {}
+  }
   try {
     const txt = await fetchMarkdown(`https://www.youtube.com/@${HANDLES.youtube}`);
     const n = parseFollowersFromText(txt) || (() => { const m = txt.match(subsRe); return m ? parseCompact(m[1]) : null; })();
@@ -124,25 +128,32 @@ async function getYouTube(): Promise<{ count: number; source: string }> {
 }
 
 async function getTikTok(): Promise<{ count: number; source: string }> {
-  // 1) TikMatrix — open JSON, exact count
-  try {
-    const d = await fetchJson(`https://user.tikmatrix.com/api/user?username=${HANDLES.tiktok}`);
-    const n = parseCompact(d?.stats?.Followers);
-    if (n) return { count: n, source: 'tikmatrix' };
-  } catch {}
-  // 2) Countik
-  try {
-    const d = await fetchJson(`https://countik.com/api/tiktok/@${HANDLES.tiktok}`);
-    const n = parseCompact(d?.followerCount ?? d?.followers ?? d?.follower_count);
-    if (n) return { count: n, source: 'countik' };
-  } catch {}
-  // 3) نص صفحة البروفايل
+  // 1) نص صفحة البروفايل الحيّة (**61.8K**Followers)
   try {
     const txt = await fetchMarkdown(`https://www.tiktok.com/@${HANDLES.tiktok}`);
     const n = parseFollowersFromText(txt);
     if (n) return { count: n, source: 'reader' };
   } catch {}
+  // 2) HTML مباشر بواصفة متصفح
+  try {
+    const html = await fetchText(`https://www.tiktok.com/@${HANDLES.tiktok}`);
+    const m = html.match(/"followerCount"\s*:\s*(\d+)/);
+    const n = m ? parseCompact(m[1]) : null;
+    if (n) return { count: n, source: 'tt_html' };
+  } catch {}
   throw new Error('tiktok: all sources failed');
+}
+
+async function getWhatsApp(): Promise<{ count: number; source: string }> {
+  try {
+    const html = await fetchText(`https://www.whatsapp.com/channel/${HANDLES.whatsapp}`, 9000, {
+      'User-Agent': 'Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)',
+    });
+    const m = html.match(/([\d][\d.,]*\s*[KMB]?)\s*(?:followers|Followers|\u0645\u062a\u0627\u0628\u0639)/i);
+    const n = m ? parseCompact(m[1]) : null;
+    if (n) return { count: n, source: 'wa_channel' };
+  } catch {}
+  throw new Error('whatsapp: channel unavailable');
 }
 
 async function getTwitter(): Promise<{ count: number; source: string }> {
@@ -245,7 +256,7 @@ export default async function handler(request: Request) {
   const platform = (searchParams.get('platform') || '').toLowerCase() as Platform;
 
   if (!platform || !(platform in HANDLES)) {
-    return new Response(JSON.stringify({ error: 'Use ?platform=kick|tiktok|instagram|twitter|discord|youtube' }), {
+    return new Response(JSON.stringify({ error: 'Use ?platform=kick|tiktok|instagram|twitter|discord|youtube|whatsapp' }), {
       status: 400,
       headers: { 'Content-Type': 'application/json' },
     });
@@ -259,6 +270,7 @@ export default async function handler(request: Request) {
       twitter: getTwitter,
       discord: getDiscord,
       youtube: getYouTube,
+      whatsapp: getWhatsApp,
     };
     const { count, source } = await loaders[platform]();
     return new Response(JSON.stringify({ platform, count, source, updatedAt: new Date().toISOString() }), {

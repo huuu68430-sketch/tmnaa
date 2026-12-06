@@ -1,11 +1,9 @@
-// Live social counters — كل منصة لها رقم حيّ يتحدث كل 5 دقائق:
-//   1) /api/social (سيرفر: Vercel Edge في الإنتاج، middleware في التطوير)
-//   2) قراءة مباشرة من المتصفح للمصادر المفتوحة (fxtwitter / كيك عبر /api/kick)
+// Live social counters — كل منصة لها رقم حيّ يتحدث تلقائياً عند كل فتح/تحديث وكل 5 دقائق:
+//   1) /api/social (سيرفر: Vercel Edge في الإنتاج)
+//   2) قراءة مباشرة من المتصفح للمصادر المفتوحة (fxtwitter / discord / kick عبر /api/kick / r.jina.ai)
 //   3) آخر رقم معروف محفوظ في المتصفح — حتى ما يختفي الرقم أبداً
-// واتساب: لا يوجد API عام — رقم ثابت من صاحب الحساب (40,000).
-// إنستغرام ويوتيوب وإكس: بلا API عام، فتُقرأ من صفحة البروفايل نفسها (زاحف/قارئ).
 
-export type CountPlatform = 'kick' | 'instagram' | 'tiktok' | 'twitter' | 'discord' | 'youtube';
+export type CountPlatform = 'kick' | 'instagram' | 'tiktok' | 'twitter' | 'discord' | 'youtube' | 'whatsapp';
 
 export interface SocialMediaStats {
   kick?: number;
@@ -24,24 +22,23 @@ export const HANDLES: Record<CountPlatform, string> = {
   twitter: 'tmnaa16',
   discord: 'tmfx',
   youtube: 'tmnaa1',
+  whatsapp: '0029VadcjLc4Y9lnhHoOAw0a',
 };
 
 /**
- * بذرة آخر قراءة موثّقة (2 نوفمبر 2026 من /api/social لكل منصة).
- * كل المنصات تُقرأ حيّاً الآن، فالبذرة رقم حقيقي لا حشو — البطاقة تبدأ
- * ممتلئة وتُصحَّح لحظة وصول أول طلب.
+ * بذرة آخر قراءة موثّقة لكل منصة — البطاقة تبدأ ممتلئة وتُحدَّث فور وصول الرد الحيّ.
  */
 export const FALLBACK: SocialMediaStats = {
-  kick: 309861,
-  instagram: 4725,
-  tiktok: 57000,
-  twitter: 75200,
-  discord: 18196,
-  youtube: 65600,
-  whatsapp: 40000, // رقم المالك — لا يوجد API عام
+  kick: 327512,
+  instagram: 6121,
+  tiktok: 61800,
+  twitter: 78573,
+  discord: 18970,
+  youtube: 72500,
+  whatsapp: 43000,
 };
 
-const CACHE_KEY = 'tmnaa_social_cache_v2';
+const CACHE_KEY = 'tmnaa_social_cache_v3';
 export const SOCIAL_TTL_MS = 5 * 60 * 1000;
 
 async function fetchJson(url: string, timeoutMs = 9000): Promise<any> {
@@ -65,7 +62,21 @@ function num(v: unknown): number | null {
   return null;
 }
 
-/** القراءة المشتركة: سيرفرنا أولاً ثم مصدر مباشر إن وُجد. */
+function parseCompact(input: unknown): number | null {
+  if (typeof input === 'number' && Number.isFinite(input) && input > 0) return Math.round(input);
+  const s = String(input ?? '').replace(/,/g, '').trim();
+  const m = s.match(/([\d.]+)\s*([KMB])?/i);
+  if (!m) return null;
+  let n = parseFloat(m[1]);
+  if (!Number.isFinite(n) || n <= 0) return null;
+  const u = (m[2] || '').toUpperCase();
+  if (u === 'K') n *= 1e3;
+  else if (u === 'M') n *= 1e6;
+  else if (u === 'B') n *= 1e9;
+  return Math.round(n);
+}
+
+/** القراءة المشتركة: سيرفرنا أولاً ثم مصدر مباشر من المتصفح إن تعذّر. */
 async function readPlatform(p: CountPlatform): Promise<number | null> {
   try {
     const j = await fetchJson(`/api/social?platform=${p}`);
@@ -75,12 +86,32 @@ async function readPlatform(p: CountPlatform): Promise<number | null> {
   try {
     if (p === 'twitter') {
       const d = await fetchJson(`https://api.fxtwitter.com/${HANDLES.twitter}`);
-      return num(d?.user?.followers);
+      const n = num(d?.user?.followers);
+      if (n) return n;
+      const res = await fetch(`https://r.jina.ai/https://x.com/${HANDLES.twitter}`, { cache: 'no-store' });
+      if (res.ok) {
+        const txt = await res.text();
+        const m = txt.match(/([\d.,]+\s*[KMB]?)\s+Followers/i);
+        const n2 = m ? parseCompact(m[1]) : null;
+        if (n2) return n2;
+      }
     }
     if (p === 'kick') {
       const d = await fetchJson(`/api/kick?endpoint=${encodeURIComponent(`https://kick.com/api/v2/channels/${HANDLES.kick}`)}`);
       const c = d?.channel || d;
       return num(c?.followers_count);
+    }
+    if (p === 'discord') {
+      const d = await fetchJson(`https://discord.com/api/v9/invites/${HANDLES.discord}?with_counts=true`);
+      return num(d?.approximate_member_count);
+    }
+    if (p === 'tiktok') {
+      const res = await fetch(`https://r.jina.ai/https://www.tiktok.com/@${HANDLES.tiktok}`, { cache: 'no-store' });
+      if (res.ok) {
+        const txt = await res.text();
+        const m = txt.match(/([\d][\d.,]*\s*[KMB]?)\s*\*{0,2}\s*Followers/);
+        return m ? parseCompact(m[1]) : null;
+      }
     }
   } catch {}
   return null;
@@ -100,9 +131,9 @@ function cachedStats(): SocialMediaStats {
 
 export async function getAllSocialMediaStats(): Promise<SocialMediaStats> {
   const previous = cachedStats();
-  const platforms: CountPlatform[] = ['kick', 'instagram', 'tiktok', 'twitter', 'discord', 'youtube'];
+  const platforms: CountPlatform[] = ['kick', 'instagram', 'tiktok', 'twitter', 'discord', 'youtube', 'whatsapp'];
   const results = await Promise.all(platforms.map(readPlatform));
-  const stats: SocialMediaStats = { whatsapp: FALLBACK.whatsapp };
+  const stats: SocialMediaStats = {};
   platforms.forEach((p, i) => {
     stats[p] = results[i] || previous[p] || FALLBACK[p] || 0;
   });
