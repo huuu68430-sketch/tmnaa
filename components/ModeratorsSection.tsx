@@ -4,8 +4,8 @@ import type { Language } from '../types';
 // ============================================================
 //  MODERATORS — حرس القلعة
 //  المصدر: حساب X لكل مشرف (api.fxtwitter.com/<handle>)
-//  الكاش: localStorage 15 دقيقة + تحديث صامت كل 5 دقائق
-//  الصورة والبانر حيّان من إكس، ونسخة محلية في الروستر تفتح البطاقة مكتملة قبل وصول أي ردّ
+//  التحديث: جلب حيّ فوري من X عند كل فتح أو تحديث للموقع (مع عرض فوري من الكاش ريثما يصل الرد)
+//  الصورة والبانر والوصف وعدد المتابعين حيّة من إكس، مع نسخة محلية احتياطية في الروستر
 // ============================================================
 
 interface RosterEntry {
@@ -21,8 +21,10 @@ interface RosterEntry {
   noPic?: boolean;
   /** بانر محلي من X — يُترك فارغاً إذا كان البانر الأصلي سادة */
   banner?: string;
-  /** إطار زخرفي متحرك يجلس فوق الصورة */
+  /** إطار زخرفي يجلس فوق الصورة */
   frame?: string;
+  /** نمط تموضع الإطار: الافتراضي يطابق المربع، و crown-ring لإطار التاج الدائري */
+  frameStyle?: 'default' | 'crown-ring';
   /** عدد المتابعات من قراءة حيّة، يظهر قبل وصول الردّ */
   seedFollowers?: number;
   /** علامة التوثيق كما ظهرت في قراءة حيّة — لا تنتظر الشبكة */
@@ -32,15 +34,16 @@ interface RosterEntry {
 }
 
 const ROSTER: RosterEntry[] = [
-  { x: '7yarall', name: 'YARA', avatar: 'mods/7yarall-avatar.webp', banner: 'mods/7yarall-banner.webp', seedFollowers: 569, lead: true },
-  { x: '_l7o0', name: 'llinay', avatar: 'mods/_l7o0-avatar.webp', banner: 'mods/_l7o0-banner.webp', seedFollowers: 304 },
-  { x: 'tmna16_', name: 'MIRO', avatar: 'mods/tmna16_-avatar.webp', banner: 'mods/tmna16_-banner.webp', seedFollowers: 748, seedVerified: true },
-  { x: 's7le_a', name: 'Alghamdi', avatar: 'mods/s7le_a-avatar.webp', seedFollowers: 2298 },
-  { x: 'ixravii', name: 'Reem', avatar: 'mods/ixravii-avatar.webp', seedFollowers: 498, seedVerified: true },
-  { x: 'rawah515', name: 'Rawah', avatar: 'mods/rawah515-avatar.webp', seedFollowers: 173 },
-  { x: 'abrror1', name: 'abrar', avatar: 'mods/abrror1-avatar.webp', banner: 'mods/abrror1-banner.webp', seedFollowers: 1237 },
-  { x: '2_zxl7b', name: 'DANAH', seedFollowers: 73, noPic: true },
-  { x: '7reml4', name: '7r', avatar: 'mods/7reml4-avatar.webp', banner: 'mods/7reml4-banner.webp', seedFollowers: 192 },
+  { x: '7yarall', name: 'YARA', avatar: 'mods/7yarall-avatar.webp', banner: 'mods/7yarall-banner.webp', seedFollowers: 602, lead: true },
+  { x: '_l7o0', name: 'llinay', avatar: 'mods/_l7o0-avatar.webp', banner: 'mods/_l7o0-banner.webp', frame: 'mods/llinay-frame.png', frameStyle: 'crown-ring', seedFollowers: 337 },
+  { x: 'tmna16_', name: 'MIRO', avatar: 'mods/tmna16_-avatar.webp', banner: 'mods/tmna16_-banner.webp', seedFollowers: 799, seedVerified: true },
+  { x: 's7le_a', name: 'Alghamdi', avatar: 'mods/s7le_a-avatar.webp', seedFollowers: 2313 },
+  { x: 'ixravii', name: 'Reem', avatar: 'mods/ixravii-avatar.webp', seedFollowers: 607, seedVerified: true },
+  { x: 'rawah515', name: 'Rawah', avatar: 'mods/rawah515-avatar.webp', seedFollowers: 209 },
+  { x: 'abrror1', name: 'abrar', avatar: 'mods/abrror1-avatar.webp', banner: 'mods/abrror1-banner.webp', seedFollowers: 1431 },
+  { x: '2_zxl7b', name: 'DANAH', seedFollowers: 78 },
+  { x: '7reml4', name: '7r', avatar: 'mods/7reml4-avatar.webp', banner: 'mods/7reml4-banner.webp', seedFollowers: 219 },
+  { x: '3moryll', name: '3MorY', avatar: 'mods/3moryll-avatar.jpg', banner: 'mods/3moryll-banner.jpg', seedFollowers: 33 },
   { discord: { user: '709645074421514251' }, name: 'xAREEJ1', avatar: 'mods/xareej1-avatar.webp', banner: 'mods/xareej1-banner.webp', frame: 'mods/xareej1-frame.webp' },
 ];
 
@@ -57,9 +60,8 @@ interface XProfile {
   banner: string;
 }
 
-const CACHE_KEY = 'tmnaa_mods_cache_v3';
-const CACHE_TTL_MS = 15 * 60 * 1000;
-const REFRESH_MS = 5 * 60 * 1000;
+const CACHE_KEY = 'tmnaa_mods_cache_v4';
+const REFRESH_MS = 3 * 60 * 1000;
 
 const compact = (n: number | null | undefined) => {
   if (n == null || !Number.isFinite(n)) return '---';
@@ -68,11 +70,33 @@ const compact = (n: number | null | undefined) => {
   return `${n}`;
 };
 
-async function fetchJson(url: string, timeoutMs = 12000): Promise<any> {
+const normalizeAvatar = (pic: string) =>
+  pic && !pic.includes('default_profile_images')
+    ? pic.replace(/_(normal|bigger|mini|original)\b/, '_400x400')
+    : '';
+
+const normalizeBanner = (ban: string) =>
+  ban ? (/\d+x\d+$/.test(ban) ? ban.replace(/\d+x\d+$/, '1500x500') : `${ban}/1500x500`) : '';
+
+function parseCompactCount(input: string | undefined): number | null {
+  if (!input) return null;
+  const s = input.replace(/,/g, '').trim();
+  const m = s.match(/([\d.]+)\s*([KMB])?/i);
+  if (!m) return null;
+  let n = parseFloat(m[1]);
+  if (!Number.isFinite(n)) return null;
+  const u = (m[2] || '').toUpperCase();
+  if (u === 'K') n *= 1e3;
+  else if (u === 'M') n *= 1e6;
+  else if (u === 'B') n *= 1e9;
+  return Math.round(n);
+}
+
+async function fetchJson(url: string, timeoutMs = 10000): Promise<any> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
-    const res = await fetch(url, { signal: controller.signal });
+    const res = await fetch(url, { signal: controller.signal, cache: 'no-store' });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     return await res.json();
   } finally {
@@ -80,32 +104,86 @@ async function fetchJson(url: string, timeoutMs = 12000): Promise<any> {
   }
 }
 
-/** إكس ما يفتح API عام بلا مفتاح — فكسغتويتر هو المصدر، ويرأس CORS لذا يندّي المتصفح مباشرة.
-    يردّ أحياناً بـ 404 عابر على أول محاولة، فالتكرار بعد سكون يخلّصه. */
+async function fetchText(url: string, timeoutMs = 12000): Promise<string> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const res = await fetch(url, { signal: controller.signal, cache: 'no-store' });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    return await res.text();
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/** استخراج بيانات البروفايل الحيّة من صفحة X عبر r.jina.ai عندما يتعثر fxtwitter */
+async function fetchFromJina(handle: string): Promise<XProfile | null> {
+  try {
+    const md = await fetchText(`https://r.jina.ai/https://x.com/${handle}`, 12000);
+    if (!md || md.includes('This account doesn’t exist') || md.includes("This account doesn't exist")) return null;
+    const rawAvatar = md.match(/https:\/\/pbs\.twimg\.com\/profile_images\/[^\s)\]]+/)?.[0] || '';
+    const rawBanner = md.match(/https:\/\/pbs\.twimg\.com\/profile_banners\/[^\s)\]]+/)?.[0] || '';
+    const followersMatch = md.match(/([\d.,]+\s*[KMB]?)\s+Followers/i)?.[1];
+    const handleEscaped = handle.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const bioMatch = md.match(
+      new RegExp(`@${handleEscaped}\\s*\\n+([\\s\\S]*?)(?=\\n\\[(?:Joined|\\d[\\d.,]*[KMB]?\\s+Following)|\\n\\d[\\d.,]*[KMB]?\\s+Following)`, 'i'),
+    )?.[1] || '';
+    const cleanBio = bioMatch
+      .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
+      .replace(/\s+/g, ' ')
+      .trim();
+
+    const avatar = normalizeAvatar(rawAvatar);
+    const banner = normalizeBanner(rawBanner);
+    const followers = parseCompactCount(followersMatch);
+    if (!avatar && !banner && followers == null && !cleanBio) return null;
+    return {
+      bio: cleanBio,
+      followers,
+      verified: false,
+      avatar,
+      banner,
+    };
+  } catch {
+    return null;
+  }
+}
+
+/** جلب حيّ من X: fxtwitter أولاً لسرعته ودقّته، ثم r.jina.ai للصفحة الحية، ثم unavatar للصورة */
 async function fetchX(handle: string): Promise<XProfile | null> {
-  for (let attempt = 0; attempt < 3; attempt++) {
-    if (attempt) await new Promise((r) => setTimeout(r, 1600 * attempt));
+  // 1) FixTweet (سريع ويعيد التوثيق والسيرة والبانر والصورة)
+  for (let attempt = 0; attempt < 2; attempt++) {
+    if (attempt) await new Promise((r) => setTimeout(r, 700));
     try {
-      const d = await fetchJson(`https://api.fxtwitter.com/${handle}`);
+      const d = await fetchJson(`https://api.fxtwitter.com/${handle}`, 6000);
       const u = d?.user;
       if (!u) continue;
       const raw = u.followers;
-      const pic: string = typeof u.avatar_url === 'string' ? u.avatar_url : '';
-      const ban: string = typeof u.banner_url === 'string' ? u.banner_url : '';
       return {
-        // السيرة فيها خطوط جديدة ورموز زخرفة — تُسطَّر قبل العرض
         bio: typeof u.description === 'string' ? u.description.replace(/\s+/g, ' ').trim() : '',
         followers: typeof raw === 'number' ? raw : parseInt(String(raw ?? ''), 10) || null,
         verified: Boolean(u.verification?.verified),
-        // أحجام CDN الرسمية: 400×400 للصورة و1500×500 للبانر
-        // ردّ إكس يجي البانر بلا مقاس (.../profile_banners/<id>/<ts>) — المقاس يُضاف، ويُستبدل لو كان موجوداً
-        avatar: pic ? pic.replace(/_(normal|bigger|mini|original)\b/, '_400x400') : '',
-        banner: ban ? (/\d+x\d+$/.test(ban) ? ban.replace(/\d+x\d+$/, '1500x500') : `${ban}/1500x500`) : '',
+        avatar: normalizeAvatar(typeof u.avatar_url === 'string' ? u.avatar_url : ''),
+        banner: normalizeBanner(typeof u.banner_url === 'string' ? u.banner_url : ''),
       };
     } catch {
-      /* تجربة ثانية، ثم نسقط للبيانات المحفوظة في الروستر */
+      /* ننتقل للمحاولة التالية أو المصدر البديل */
     }
   }
+
+  // 2) صفحة X الحية عبر r.jina.ai (يعمل حتى لو رجّع fxtwitter خطأ 404)
+  const jinaProfile = await fetchFromJina(handle);
+  if (jinaProfile) return jinaProfile;
+
+  // 3) شبكة أمان أخيرة للصورة الشخصية من unavatar
+  try {
+    const u = await fetchJson(`https://unavatar.io/x/${handle}?json`, 6000);
+    const avatar = normalizeAvatar(typeof u?.url === 'string' ? u.url : '');
+    if (avatar) {
+      return { bio: '', followers: null, verified: false, avatar, banner: '' };
+    }
+  } catch {}
+
   return null;
 }
 
@@ -170,6 +248,7 @@ interface Merged {
   banner: string;
   /** الإطار المتحرك فوق الصورة، إن وُجد */
   frame: string;
+  frameStyle: 'default' | 'crown-ring';
 }
 
 /** الشريط العلوي للبطاقات التي بلا بانر — شعار الموقع في نقش ذهبي بدل مساحة فاضية */
@@ -316,15 +395,8 @@ const ModeratorsSection: React.FC<{ lang: Language }> = ({ lang }) => {
   useEffect(() => {
     let cancelled = false;
 
-    const load = async (useCacheFirst = true) => {
-      const cached = readCache();
-      const fresh = cached && Date.now() - cached.at < CACHE_TTL_MS;
-      if (useCacheFirst && fresh) {
-        setProfiles(cached.data);
-        setLoading(false);
-        return;
-      }
-      // دفع ثلاثية متتابعة — سبعة طلبات في لحظة يفعّل حد المعدل
+    const load = async () => {
+      // جلب حيّ من X عند كل فتح أو تحديث للموقع — بدفعات ثلاثية لتجنّب حد المعدل
       const xHandles = ROSTER.filter((m) => m.x);
       for (let i = 0; i < xHandles.length; i += 3) {
         const batch = await Promise.all(
@@ -350,16 +422,15 @@ const ModeratorsSection: React.FC<{ lang: Language }> = ({ lang }) => {
             return merged;
           });
         }
-        // فاصل بين الدفعات — السبعة معاً يفعّل حد المعدل عند فكسغتويتر
-        if (i + 3 < xHandles.length) await new Promise((r) => setTimeout(r, 600));
+        if (i + 3 < xHandles.length) await new Promise((r) => setTimeout(r, 350));
       }
       if (!cancelled) setLoading(false);
     };
 
-    load(true);
-    // تحديث صامت كل 5 دقائق، ويتوقف والتبويب مخفي
+    load();
+    // تحديث صامت كل 3 دقائق، ويتوقف والتبويب مخفي
     let timer: ReturnType<typeof setInterval> | null = null;
-    const startRefresh = () => { if (!timer) timer = setInterval(() => load(false), REFRESH_MS); };
+    const startRefresh = () => { if (!timer) timer = setInterval(load, REFRESH_MS); };
     const stopRefresh = () => { if (timer) { clearInterval(timer); timer = null; } };
     const onVis = () => (document.visibilityState === 'visible' ? startRefresh() : stopRefresh());
     startRefresh();
@@ -374,13 +445,19 @@ const ModeratorsSection: React.FC<{ lang: Language }> = ({ lang }) => {
   // الاسم ثابت من الروستر؛ الصورة والبانر والعدد والموثّقة والسيرة كلها حيّة من إكس
   const get = (m: RosterEntry): Merged => {
     const p = profiles[uid(m)];
+    const hasLive = Boolean(p);
     return {
       bio: p?.bio || '',
       followers: p?.followers ?? m.seedFollowers ?? null,
       verified: p?.verified ?? Boolean(m.seedVerified),
-      avatar: m.noPic ? '' : pick(p?.avatar || '', m.avatar || ''),
-      banner: pick(p?.banner || '', m.banner || ''),
+      avatar: hasLive
+        ? (p?.avatar && !broken[p.avatar] ? p.avatar : (m.noPic ? '' : pick('', m.avatar || '')))
+        : (m.noPic ? '' : pick('', m.avatar || '')),
+      banner: hasLive
+        ? (p?.banner ? (!broken[p.banner] ? p.banner : pick('', m.banner || '')) : '')
+        : pick('', m.banner || ''),
       frame: m.frame || '',
+      frameStyle: m.frameStyle || 'default',
     };
   };
 
@@ -443,9 +520,25 @@ const ModeratorsSection: React.FC<{ lang: Language }> = ({ lang }) => {
               <div className="relative px-4 pb-4 -mt-6">
                 <div className="flex items-end gap-3">
                   <div className="relative shrink-0 w-[58px] h-[58px]">
+                    {p.frameStyle === 'crown-ring' && (
+                      <>
+                        <span
+                          className="pointer-events-none absolute -inset-3 rounded-full opacity-80 transition-opacity duration-500 group-hover:opacity-100"
+                          aria-hidden="true"
+                          style={{ background: 'radial-gradient(circle, rgba(225,29,72,0.42) 0%, rgba(159,18,57,0.18) 54%, transparent 74%)', filter: 'blur(4px)' }}
+                        />
+                        <span className="pointer-events-none absolute -left-2 top-1 z-30 h-1 w-1 rounded-full bg-rose-300 shadow-[0_0_6px_#fb7185] animate-pulse" aria-hidden="true" />
+                        <span className="pointer-events-none absolute -right-2 top-2 z-30 h-1 w-1 rounded-full bg-rose-200 shadow-[0_0_6px_#fda4af] animate-pulse" style={{ animationDelay: '0.8s' }} aria-hidden="true" />
+                        <span className="pointer-events-none absolute -bottom-1 right-0 z-30 h-1 w-1 rounded-full bg-rose-300 shadow-[0_0_6px_#fb7185] animate-pulse" style={{ animationDelay: '1.5s' }} aria-hidden="true" />
+                      </>
+                    )}
                     <span
                       className="absolute block rounded-full p-[2px] inset-0"
-                      style={{ background: 'conic-gradient(from 200deg,#FFF3D6,#8A5E12,#F7E3AE,#8A5E12,#FFF3D6)' }}
+                      style={{
+                        background: p.frameStyle === 'crown-ring'
+                          ? 'conic-gradient(from 200deg,#3b0714,#be123c,#1a060c,#e11d48,#3b0714)'
+                          : 'conic-gradient(from 200deg,#FFF3D6,#8A5E12,#F7E3AE,#8A5E12,#FFF3D6)',
+                      }}
                     >
                       <span className="w-full h-full rounded-full bg-navy-950 flex items-center justify-center font-black text-xl text-gold-light">
                         {m.name.replace(/[^A-Za-z0-9\u0600-\u06FF]/g, '').charAt(0).toUpperCase() || 'ط'}
@@ -460,12 +553,29 @@ const ModeratorsSection: React.FC<{ lang: Language }> = ({ lang }) => {
                         />
                       )}
                     </span>
-                    {/* إطار ديسكورد: مربّع الزينة يطابق مربّع الصورة تماماً — الأذنان فوق الرأس والشوارب على الحواف */}
+                    {/* إطار الزينة فوق الصورة: التاج الدائري يتوسّط حول الدائرة بدقة، وإطار ديسكورد يطابق المربع */}
                     {p.frame && (
-                      <img src={p.frame} alt="" aria-hidden="true" loading={eager ? 'eager' : 'lazy'}
-                        fetchPriority={eager ? 'high' : 'auto'} decoding="async" width={58} height={58}
-                        onError={() => onBroken(p.frame)}
-                        className="pointer-events-none absolute inset-0 z-20 h-full w-full object-contain" />
+                      p.frameStyle === 'crown-ring' ? (
+                        <img
+                          src={p.frame}
+                          alt=""
+                          aria-hidden="true"
+                          loading={eager ? 'eager' : 'lazy'}
+                          fetchPriority={eager ? 'high' : 'auto'}
+                          decoding="async"
+                          onError={() => onBroken(p.frame)}
+                          className="pointer-events-none absolute left-1/2 top-1/2 z-20 w-[100px] max-w-none h-auto select-none"
+                          style={{
+                            transform: 'translate(-50%, -57%)',
+                            filter: 'drop-shadow(0 2px 6px rgba(0,0,0,0.85)) drop-shadow(0 0 10px rgba(225,29,72,0.55))',
+                          }}
+                        />
+                      ) : (
+                        <img src={p.frame} alt="" aria-hidden="true" loading={eager ? 'eager' : 'lazy'}
+                          fetchPriority={eager ? 'high' : 'auto'} decoding="async" width={58} height={58}
+                          onError={() => onBroken(p.frame)}
+                          className="pointer-events-none absolute inset-0 z-20 h-full w-full object-contain" />
+                      )
                     )}
                   </div>
                   <div className="min-w-0 flex-1 pb-0.5">

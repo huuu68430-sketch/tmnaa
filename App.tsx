@@ -16,7 +16,7 @@ const LiveTheater = lazy(() => import('./components/LiveTheater').then(m => ({ d
 
 // --- Constants ---
 const BRAND_LOGO = "tmnaa-logo.webp";
-import { kickFetch } from './utils/kickApi';
+import { kickFetch, attachWebVodIds } from './utils/kickApi';
 import { getAllSocialMediaStats, formatFollowerCount, readSocialCache, SOCIAL_TTL_MS, FALLBACK } from './utils/socialMediaApi';
 import { fetchBotrixLeaderboard } from './utils/botrixApi';
 import { getTipLeaderboard, TipDonor, TipInterval } from './utils/supportersApi';
@@ -469,18 +469,9 @@ const LastSessionReport: React.FC<{ lang: Language; data: any; clips: any[]; pas
     const pct = lang === 'en' ? '%' : '٪';
     const durH = (Number(data.duration) || 0) / 3600000;
     const vph = durH > 0.05 ? Math.round(views / durH) : views;
-    const playVod = (v: any) => (e: React.MouseEvent) => {
-        e.preventDefault();
-        const id = v?.video?.uuid || v?.uuid || v?.id;
-        if (!id) return;
-        onPlay({
-            kind: 'vod',
-            id: String(id),
-            slug: v?.slug,
-            title: v?.session_title || v?.title,
-            src: v?.source,
-            poster: v?.thumbnail?.url || v?.thumbnail?.src || (typeof v?.thumbnail === 'string' ? v.thumbnail : thumbnail),
-        });
+    const vodUrl = (v: any) => {
+        const id = v?.vod_id;
+        return id ? `https://kick.com/${CHANNEL_SLUG}/videos/${id}` : `https://kick.com/${CHANNEL_SLUG}/videos`;
     };
     const isSubOnly = data.video?.status === 'subscriber_only' || data.video?.is_private === true;
     const fullDate = (() => { try { return new Date(data.created_at).toLocaleDateString(lang === 'ar' ? 'ar-SA-u-nu-latn' : 'en-US', { day: 'numeric', month: 'short', year: 'numeric' }); } catch { return ''; } })();
@@ -528,7 +519,7 @@ const LastSessionReport: React.FC<{ lang: Language; data: any; clips: any[]; pas
                     {/* hero */}
                     <div className="flex flex-col lg:flex-row gap-6 md:gap-8 items-start">
                         <div className="[perspective:1200px] w-full lg:w-[380px] shrink-0 animate-fade-in-up" style={{ animationDelay: '80ms' }}>
-                            <button type="button" onClick={playVod(data)}
+                            <a href={vodUrl(data)} target="_blank" rel="noopener noreferrer"
                                 className="group relative block w-full text-start aspect-video rounded-2xl overflow-hidden border border-gold/30 bg-navy-950 shadow-[0_24px_60px_-16px_rgba(227,179,65,0.4)] [transform:rotateY(-7deg)_rotateX(2deg)] hover:[transform:rotateY(0deg)_rotateX(0deg)] transition-transform duration-700">
                                 <img src={thumbnail} alt="Last Session" loading="lazy" className="w-full h-full object-cover transition-transform duration-700 group-hover:scale-105" />
                                 <div className="absolute inset-0 bg-gradient-to-t from-navy-950/85 via-black/10 to-transparent" />
@@ -541,12 +532,12 @@ const LastSessionReport: React.FC<{ lang: Language; data: any; clips: any[]; pas
                                     <svg className="w-3 h-3" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}><path strokeLinecap="round" strokeLinejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" /><path strokeLinecap="round" strokeLinejoin="round" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z" /></svg>
                                     {compact(views)}
                                 </span>
-                            </button>
-                            <span onClick={playVod(data)} role="button"
+                            </a>
+                            <a href={vodUrl(data)} target="_blank" rel="noopener noreferrer"
                                 className="mt-3 w-full min-h-[48px] flex items-center justify-center gap-2 rounded-2xl bg-gradient-to-b from-gold-light to-gold text-navy-950 font-black text-sm cursor-pointer shadow-[0_12px_30px_-10px_rgba(227,179,65,0.6)] active:scale-[0.98] transition-transform">
                                 {L.watch}
                                 <svg className="w-4 h-4 fill-current" viewBox="0 0 24 24"><path d="M8 5v14l11-7z" /></svg>
-                            </span>
+                            </a>
                         </div>
 
                         <div className="flex-1 min-w-0 w-full">
@@ -579,7 +570,7 @@ const LastSessionReport: React.FC<{ lang: Language; data: any; clips: any[]; pas
                                             const h = Math.max(10, Math.round((v / maxV) * 100));
                                             const cur = i === 0;
                                             return (
-                                                <button type="button" key={s.id || i} onClick={playVod(s)} title={s.session_title || s.title}
+                                                <a key={s.id || i} href={vodUrl(s)} target="_blank" rel="noopener noreferrer" title={s.session_title || s.title}
                                                     className="flex-1 h-full flex flex-col items-center justify-end gap-1.5 group/bar min-w-0">
                                                     <span className={`text-[10px] sm:text-[11px] font-black ${cur ? 'text-gold-light' : 'text-white/45'}`} dir="ltr">{compact(v)}</span>
                                                     <span className="tier-bar w-full max-w-[90px] rounded-t-lg border-x border-t relative overflow-hidden"
@@ -592,7 +583,7 @@ const LastSessionReport: React.FC<{ lang: Language; data: any; clips: any[]; pas
                                                         <span className="absolute top-0 inset-x-2 h-1 rounded-full bg-white/40 blur-[1px]" />
                                                     </span>
                                                     <span className={`w-full max-w-[90px] h-1.5 rounded-b bg-black/70 border-x border-b ${cur ? 'border-gold/50' : 'border-gold/15'}`} />
-                                                </button>
+                                                </a>
                                             );
                                         })}
                                     </div>
@@ -1336,15 +1327,17 @@ export default function App() {
 
     const fetchKickStatus = useCallback(async () => {
         try {
-            // الثلاث طلبات مع بعض بدل ما تكون متتابعة
-            const [channelData, videosRawData, clipsRawData] = await Promise.all([
+            // أربعة طلبات مع بعض بدل ما تكون متتابعة
+            const [channelData, videosRawData, webVideosRawData, clipsRawData] = await Promise.all([
                 kickFetch(`https://kick.com/api/v2/channels/${CHANNEL_SLUG}`, true),
                 kickFetch(`https://kick.com/api/v2/channels/${CHANNEL_SLUG}/videos`, true),
+                kickFetch(`https://web.kick.com/api/v1/channels/5665965/videos`, true),
                 kickFetch(`https://kick.com/api/v2/channels/${CHANNEL_SLUG}/clips?limit=5`, true),
             ]);
 
             const data = channelData;
-            const videosArray = videosRawData?.videos || (Array.isArray(videosRawData) ? videosRawData : []);
+            const rawVideosArray = videosRawData?.videos || (Array.isArray(videosRawData) ? videosRawData : []);
+            const videosArray = attachWebVodIds(rawVideosArray, webVideosRawData);
             if (data) {
                 const livestreamData = data.livestream || data.live_stream;
                 const isLive = livestreamData && (livestreamData.is_live === true || livestreamData.is_live === 1);

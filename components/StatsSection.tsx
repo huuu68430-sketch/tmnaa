@@ -3,7 +3,7 @@ import { Language, LeaderboardData, Clip, Video, ChannelInfo, LeaderboardEntry }
 import { KickIcon } from './Icons';
 import { ChatLegends } from './ChatLegends';
 import { SubscribeGuide } from './SubscribeGuide';
-import { kickFetch } from '../utils/kickApi';
+import { kickFetch, attachWebVodIds } from '../utils/kickApi';
 import type { MediaTarget } from './MediaModal';
 
 interface StatsSectionProps {
@@ -347,11 +347,14 @@ export const StatsSection: React.FC<StatsSectionProps> = ({ lang, onPlay }) => {
         setClips(sortedClips.slice(0, 4));
     }).catch(() => setClips([]));
 
-    // جلب الفيديوهات
-    kickFetch(endpoints.videos).then(rawData => {
+    // جلب الفيديوهات + معرّفات روابط المشاهدة الصحيحة من web.kick.com
+    Promise.all([
+        kickFetch(endpoints.videos),
+        kickFetch('https://web.kick.com/api/v1/channels/5665965/videos'),
+    ]).then(([rawData, webRawData]) => {
         const data = rawData?.data || rawData; // فك التغليف
         const videosArray = data?.videos || (Array.isArray(data) ? data : []);
-        setVideos(videosArray.slice(0, 3));
+        setVideos(attachWebVodIds(videosArray, webRawData).slice(0, 3));
     }).catch(() => setVideos([]));
 
   }, []);
@@ -614,15 +617,15 @@ export const StatsSection: React.FC<StatsSectionProps> = ({ lang, onPlay }) => {
               videos.length > 0 ? (
                 <div className="space-y-3 sm:space-y-4">
                   {videos.map((video, i) => {
-                    // Kick UUID is usually at root or nested in video.video for V2
-                    const videoUUID = video.uuid || video.video?.uuid || video.id;
+                    const vodId = (video as any).vod_id;
                     const dur = (video as any).duration || 0;
-                    const poster = video.thumbnail?.url || video.thumbnail?.src || (typeof video.thumbnail === 'string' ? video.thumbnail : '');
+                    const kickVodUrl = vodId ? `https://kick.com/tmnaa/videos/${vodId}` : 'https://kick.com/tmnaa/videos';
                     return (
                       <div key={video.id} className="opacity-0 animate-fade-in-up" style={{ animationDelay: `${i * 100}ms` }}>
-                        <button
-                          type="button"
-                          onClick={() => onPlay?.({ kind: 'vod', id: String(videoUUID), slug: video.slug, title: video.session_title || video.title, src: video.source, poster })}
+                        <a
+                          href={kickVodUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
                           className="group flex w-full gap-3 sm:gap-4 p-2.5 sm:p-3 rounded-2xl text-start bg-navy-950/90 border border-white/[0.06] hover:border-[#E3B341]/40 hover:bg-navy-900 hover:-translate-y-1 hover:shadow-[0_18px_40px_-14px_rgba(227,179,65,0.4)] active:scale-[0.99] transition-all duration-300 cursor-pointer"
                         >
                           <div className="relative w-32 sm:w-40 aspect-video rounded-xl overflow-hidden shrink-0 bg-black shadow-inner [transform:perspective(600px)_rotateY(-7deg)] group-hover:[transform:perspective(600px)_rotateY(0deg)] transition-transform duration-500 border border-gold/15 group-hover:border-[#E3B341]/40">
@@ -658,7 +661,7 @@ export const StatsSection: React.FC<StatsSectionProps> = ({ lang, onPlay }) => {
                           <span className="self-center shrink-0 w-8 h-8 rounded-full border border-gold/15 hidden sm:flex items-center justify-center text-white/40 group-hover:text-white group-hover:border-[#E3B341]/60 group-hover:bg-[#E3B341]/15 group-hover:translate-x-1 rtl:group-hover:-translate-x-1 transition-all">
                             <svg className={`w-4 h-4 ${lang === 'ar' ? 'rotate-180' : ''}`} fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}><path strokeLinecap="round" strokeLinejoin="round" d="M9 5l7 7-7 7" /></svg>
                           </span>
-                        </button>
+                        </a>
                       </div>
                     );
                   })}
